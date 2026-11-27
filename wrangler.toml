@@ -1,0 +1,18 @@
+name = "nero-wisp"
+main = "worker.js"
+compatibility_date = "2026-11-27"
+
+[[durable_objects.bindings]]
+name = "WISP_CONNECTIONS"
+class_name = "WispConnection"
+
+[[durable_objects.bindings]]
+name = "WISP_GATE"
+class_name = "WispGate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WispConnection", "WispGate"]
+
+[vars]
+ALLOWED_ORIGINS = "https://beans.work.gd"
