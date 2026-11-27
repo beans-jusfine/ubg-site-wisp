@@ -268,8 +268,37 @@ export default {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("WebSocket upgrade required", { status: 426 });
     }
+
+    const origin = request.headers.get("Origin");
+    const allowedOrigins = (env.ALLOWED_ORIGINS || "").split(",").map(value => value.trim()).filter(Boolean);
+    if (!origin || !allowedOrigins.includes(origin)) {
+      return new Response("Origin not allowed", { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+
+    const clientIp = request.headers.get("CF-Connecting-IP");
+    if (!clientIp) return new Response("Client address unavailable", { status: 403 });
+    const gateId = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientIp))
+      .then(bytes => [...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, "0")).join(""));
+    const gate = env.WISP_GATE.get(env.WISP_GATE.idFromName(gateId));
+    const gateResponse = await gate.fetch("https://gate/acquire", { method: "POST" });
+    if (!gateResponse.ok) {
+      return new Response("Connection limit reached. Try again shortly.", {
+        status: 429, headers: { "Retry-After": "60", "Cache-Control": "no-store" }
+      });
+    }
+
+    const headers = new Headers(request.headers);
+    headers.set("x-nero-gate-id", gateId);
+    const forwarded = new Request(request, { headers });
     const id = env.WISP_CONNECTIONS.idFromName(crypto.randomUUID());
-    return env.WISP_CONNECTIONS.get(id).fetch(request);
+    try {
+      const response = await env.WISP_CONNECTIONS.get(id).fetch(forwarded);
+      if (response.status !== 101) await gate.fetch("https://gate/release", { method: "POST" });
+      return response;
+    } catch (error) {
+      await gate.fetch("https://gate/release", { method: "POST" });
+      throw error;
+    }
   }
 };
 
