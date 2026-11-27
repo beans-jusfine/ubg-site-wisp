@@ -15,4 +15,4 @@ tag = "v1"
 new_sqlite_classes = ["WispConnection", "WispGate"]
 
 [vars]
-ALLOWED_ORIGINS = "https://beans.work.gd,https://ubg-site-dev.pages.dev"
+ALLOWED_ORIGINS = "https://ubg-site-dev.pages.dev,https://ubg-site.pages.dev,https://nero-ubg.us.ci"
