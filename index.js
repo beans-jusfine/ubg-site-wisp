@@ -77,7 +77,7 @@ const server = http.createServer(async (req, res) => {
           new DataView(packet.buffer).setUint32(1, 1, true);
           packet.set(payload, 5);
           ws.send(packet);
-          const request = new TextEncoder().encode("GET / HTTP/1.1\\r\\nHost: one.one.one.one\\r\\nConnection: close\\r\\n\\r\\n");
+          const request = new TextEncoder().encode("GET / HTTP/1.1\r\nHost: one.one.one.one\r\nConnection: close\r\n\r\n");
           const dataPacket = new Uint8Array(5 + request.length);
           dataPacket[0] = 0x02;
           new DataView(dataPacket.buffer).setUint32(1, 1, true);
