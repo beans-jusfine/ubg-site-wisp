@@ -43,6 +43,65 @@ const server = http.createServer(async (req, res) => {
   }
   // Fixed-destination, read-only probe for the NERO Linux relay. This does
   // not accept arbitrary hosts and does not alter the production NERO proxy.
+  if (pathname === "/diagnostics/wisp-tcp") {
+    const result = await new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/wisp/`);
+      ws.binaryType = "arraybuffer";
+      let finished = false;
+      let stage = "handshake";
+      const timer = setTimeout(() => finish({ ok: false, stage, error: "timeout" }), 8000);
+      const finish = (value) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        try { ws.close(); } catch {}
+        resolve(value);
+      };
+      ws.onerror = () => finish({ ok: false, stage, error: "websocket error" });
+      ws.onclose = () => { if (!finished) finish({ ok: false, stage, error: "websocket closed" }); };
+      ws.onmessage = (event) => {
+        const data = new Uint8Array(event.data);
+        if (data.length < 5) return finish({ ok: false, stage, error: "short Wisp packet" });
+        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        const type = data[0];
+        const streamId = view.getUint32(1, true);
+        if (stage === "handshake" && type === 0x03 && streamId === 0) {
+          stage = "tcp-connect";
+          const host = new TextEncoder().encode("1.1.1.1");
+          const payload = new Uint8Array(3 + host.length);
+          payload[0] = 1;
+          new DataView(payload.buffer).setUint16(1, 80, true);
+          payload.set(host, 3);
+          const packet = new Uint8Array(5 + payload.length);
+          packet[0] = 0x01;
+          new DataView(packet.buffer).setUint32(1, 1, true);
+          packet.set(payload, 5);
+          ws.send(packet);
+          const request = new TextEncoder().encode("GET / HTTP/1.1\\r\\nHost: one.one.one.one\\r\\nConnection: close\\r\\n\\r\\n");
+          const dataPacket = new Uint8Array(5 + request.length);
+          dataPacket[0] = 0x02;
+          new DataView(dataPacket.buffer).setUint32(1, 1, true);
+          dataPacket.set(request, 5);
+          ws.send(dataPacket);
+          return;
+        }
+        if (streamId !== 1) return;
+        if (type === 0x02) {
+          const body = new TextDecoder().decode(data.subarray(5));
+          return finish({ ok: true, stage: "tcp-data", responsePreview: body.slice(0, 160) });
+        }
+        if (type === 0x04) {
+          return finish({ ok: false, stage: "tcp-close", reason: data[5] ?? 1 });
+        }
+      };
+    });
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store"
+    });
+    res.end(JSON.stringify({ service: "nero-wisp", test: "local Wisp v1 -> outbound TCP", result }));
+    return;
+  }
   if (pathname === "/diagnostics/egress") {
     const dns = await lookup("fl.us.mirror.archlinuxarm.org", { all: true, verbatim: true })
       .then((records) => ({ ok: true, records }))
